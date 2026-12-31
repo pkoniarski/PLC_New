@@ -189,6 +189,7 @@ section[hidden]{display:none !important}
       <button class="btn" onclick="openSheet('gauntlet')">⚜️ Gauntlet</button>
       <button class="btn" onclick="openSheet('gear')">🎒 Gear of Month</button>
       <button class="btn" onclick="exportICS()">📅 Export .ics</button>
+      <button class="btn primary" onclick="openSheet('share')">🤝 Share with PLC</button>
     </div>
   </div>
 
@@ -366,6 +367,61 @@ section[hidden]{display:none !important}
     <button data-gnt="event_h">Events H</button>
   </div>
   <div id="gntBody"></div>
+</div>
+
+
+<div class="sheet" id="sheet-share">
+  <div class="handle"></div>
+  <button class="close" onclick="closeSheet()">✕</button>
+  <h3 class="sheet-title">Share plan with the PLC</h3>
+
+  <h3>👥 Co-editing between meetings</h3>
+  <div class="card">
+    <div class="body">
+      One person is the <strong>keeper of the plan</strong> (usually the SPL or scribe). They <em>Backup</em> after edits and drop the file in the troop's Drive/GroupMe. Other PLC members <em>Restore</em> to see the current draft.
+    </div>
+    <div class="btnrow" style="margin-top:8px">
+      <button class="btn primary" onclick="exportPlanJSON()">⬇ Backup plan (.json)</button>
+      <button class="btn" onclick="document.getElementById('importJsonFile').click()">⬆ Restore plan (.json)</button>
+      <input type="file" id="importJsonFile" accept="application/json,.json" style="display:none">
+    </div>
+    <div class="body" style="color:var(--ink-3);font-size:12px;margin-top:6px">
+      Backup saves EVERYTHING: calendar, favorites, draft, settings. Restore replaces your local copy (asks first).
+    </div>
+  </div>
+
+  <h3>📅 Broadcast to a shared Google Calendar</h3>
+  <div class="card">
+    <div class="body" style="margin-bottom:8px">
+      Once the plan is final, publish it to a shared Google Calendar so every Scout, parent, and SM sees the same thing. Everyone just <em>subscribes</em> — no app install needed.
+    </div>
+    <div class="body" style="color:var(--ink-2);line-height:1.6">
+      <strong style="color:var(--gold)">One-time setup (~5 min):</strong><br>
+      1. In Google Calendar web, left sidebar: <strong>+ Other calendars → Create new</strong><br>
+      2. Name it <em>"Troop PLC Plan"</em>. Save.<br>
+      3. Click the new calendar → <strong>Settings</strong> → <strong>Share with specific people</strong> → add your SM, committee, parents, PLC. Give them "See all event details."<br>
+      4. (Optional) <strong>Make available to public</strong> + share the link for easy subscribing.
+    </div>
+    <div class="body" style="color:var(--ink-2);line-height:1.6;margin-top:10px">
+      <strong style="color:var(--gold)">Each time the plan changes:</strong><br>
+      1. Tap the button below → downloads <code>plc-plan.ics</code>.<br>
+      2. In Google Calendar web: <strong>⚙ Settings → Import &amp; export → Import</strong>.<br>
+      3. Select <code>plc-plan.ics</code>, choose <em>Troop PLC Plan</em> as the destination, click Import.<br>
+      4. Done — all subscribers see the update automatically.
+    </div>
+    <div class="btnrow" style="margin-top:10px">
+      <button class="btn primary" onclick="exportICS()">⬇ Download plc-plan.ics</button>
+      <a class="btn" href="https://calendar.google.com/calendar/u/0/r/settings/export" target="_blank" rel="noopener">Open GCal Import</a>
+    </div>
+    <div class="body" style="color:var(--ink-3);font-size:12px;margin-top:8px">
+      <strong>Tip:</strong> re-importing the same .ics updates existing events (matched by UID) rather than duplicating them, as long as you keep the same plan on this device.
+    </div>
+  </div>
+
+  <h3>📱 Share the app itself</h3>
+  <div class="card">
+    <div class="body">Send the hosted URL (your GitHub Pages link) to PLC members. Each installs it on their phone to view the plan or draft their own ideas before PLC meeting.</div>
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -1068,6 +1124,58 @@ function eventToGoogle(i){
   url.searchParams.set('dates', dates);
   window.open(url.toString(),'_blank','noopener');
 }
+
+function exportPlanJSON(){
+  const payload = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    exportedBy: 'PLC Ops Board',
+    state: state
+  };
+  const text = JSON.stringify(payload, null, 2);
+  const ts = new Date().toISOString().slice(0,10);
+  download('plc-plan-'+ts+'.json', 'application/json', text);
+  toast('Plan backup downloaded');
+}
+
+function importPlanJSON(file){
+  const r = new FileReader();
+  r.onload = function(){
+    try {
+      const parsed = JSON.parse(r.result);
+      const incoming = parsed.state || parsed;
+      if(!incoming || typeof incoming!=='object') throw new Error('Not a PLC plan file');
+      if(!confirm('This will REPLACE your current plan, favorites, and draft on this device. Continue?')) return;
+      state = Object.assign({}, structuredClone(DEFAULTS), incoming);
+      save();
+      // Repaint everything that might be visible
+      try{ renderHome(); }catch(e){}
+      try{ if(document.getElementById('weeks')) renderWeeks(); }catch(e){}
+      try{ if(document.getElementById('builder')) renderBuilder(); }catch(e){}
+      try{ if(document.getElementById('tripList')) renderTrips(); }catch(e){}
+      try{ if(document.getElementById('libList')) renderLibrary(); }catch(e){}
+      try{ if(document.getElementById('cnList')) renderCouncil(); }catch(e){}
+      closeSheet();
+      toast('Plan restored');
+    } catch(err){
+      alert('Import failed: '+err.message);
+    }
+  };
+  r.readAsText(file);
+}
+
+document.addEventListener('DOMContentLoaded', function(){
+  const inp = document.getElementById('importJsonFile');
+  if(inp){ inp.addEventListener('change', function(e){ if(e.target.files[0]) importPlanJSON(e.target.files[0]); e.target.value=''; }); }
+});
+// Also attach immediately in case DOMContentLoaded already fired
+(function(){
+  const inp = document.getElementById('importJsonFile');
+  if(inp && !inp.dataset.bound){
+    inp.dataset.bound='1';
+    inp.addEventListener('change', function(e){ if(e.target.files[0]) importPlanJSON(e.target.files[0]); e.target.value=''; });
+  }
+})();
 
 if('serviceWorker' in navigator){
   try{
